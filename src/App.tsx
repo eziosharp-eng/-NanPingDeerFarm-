@@ -1912,7 +1912,7 @@ export default function App() {
             strategyVersion: rule.version,
             strategyName: rule.name,
             houseName: deer.houseName,
-            areaName: `${deer.houseName.slice(0, 3)} ${deer.penNo}`,
+            areaName: deer.houseName,
             targetObject: deer.name,
             deviceCode: deer.earTagId,
             deerTagId: deer.earTagId,

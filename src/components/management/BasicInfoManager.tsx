@@ -2634,7 +2634,6 @@ export const BasicInfoManager: React.FC<BasicInfoManagerProps> = ({
                                 <th className="px-2.5 py-2">识别编码</th>
                                 <th className="px-2.5 py-2">耳标编号</th>
                                 <th className="px-2.5 py-2">品种 / 性别</th>
-                                <th className="px-2.5 py-2">栏位</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
@@ -2672,9 +2671,6 @@ export const BasicInfoManager: React.FC<BasicInfoManagerProps> = ({
                                     </td>
                                     <td className="px-2.5 py-2 text-slate-600 whitespace-nowrap">
                                       {d.breed} · {d.gender || '-'}
-                                    </td>
-                                    <td className="px-2.5 py-2 font-mono text-slate-500 whitespace-nowrap">
-                                      {d.penNo || '-'}
                                     </td>
                                   </tr>
                                 );
@@ -3737,7 +3733,6 @@ export const BasicInfoManager: React.FC<BasicInfoManagerProps> = ({
                         <th className="px-3 py-2 whitespace-nowrap">耳标编码</th>
                         <th className="px-3 py-2 whitespace-nowrap">鹿只名称</th>
                         <th className="px-3 py-2 whitespace-nowrap">品种/性别</th>
-                        <th className="px-3 py-2 whitespace-nowrap">栏位</th>
                         <th className="px-3 py-2 whitespace-nowrap">体温</th>
                         <th className="px-3 py-2 text-right whitespace-nowrap">操作</th>
                       </tr>
@@ -3758,7 +3753,6 @@ export const BasicInfoManager: React.FC<BasicInfoManagerProps> = ({
                             {d.breed}
                             {d.gender ? ` (${d.gender})` : ''}
                           </td>
-                          <td className="px-3 py-2 font-mono text-slate-500">{d.penNo || '-'}</td>
                           <td className="px-3 py-2 font-mono">
                             {d.temperature !== undefined ? `${d.temperature}℃` : '-'}
                           </td>

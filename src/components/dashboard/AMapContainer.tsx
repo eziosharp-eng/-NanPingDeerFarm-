@@ -1438,10 +1438,6 @@ export const AMapContainer: React.FC<AMapContainerProps> = ({
                 <span className="font-bold text-emerald-100">{selectedDeer.houseName}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-300">所属栏位:</span>
-                <span className="font-mono text-sky-200">{selectedDeer.penNo || '未填写'}</span>
-              </div>
-              <div className="flex justify-between">
                 <span className="text-slate-300">体重 / 月龄:</span>
                 <span className="font-mono text-sky-100">
                   {selectedDeer.weightKg !== undefined ? `${selectedDeer.weightKg}kg` : '未填写'} /{' '}
