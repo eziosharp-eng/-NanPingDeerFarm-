@@ -792,8 +792,13 @@ export const AlarmManager: React.FC<AlarmManagerProps> = ({
     setFormState((prev) => {
       const options = prev.strategyType ? STRATEGY_CONDITION_OPTIONS[prev.strategyType] || [] : [];
       const usedFields = new Set(prev.conditions.map((c) => c.conditionField));
-      const nextMetric =
-        options.find((opt) => !usedFields.has(opt.label)) || options[0];
+      const unusedMetric = options.find((opt) => !usedFields.has(opt.label));
+      if (prev.strategyType === '鹿舍气体检测异常') {
+        if (!unusedMetric || prev.conditions.length >= options.length) {
+          return prev;
+        }
+      }
+      const nextMetric = unusedMetric || options[0];
       const lastRow = prev.conditions[prev.conditions.length - 1];
       let nextOp: AlarmConditionOperator = nextMetric?.defaultOp ?? '>';
       // 同指标追加区间条件时，智能推荐互补运算符（如已有 > / >= 时推荐 <=）
@@ -832,20 +837,29 @@ export const AlarmManager: React.FC<AlarmManagerProps> = ({
 
   const handleConditionFieldChange = (rowId: string, fieldLabel: string) => {
     const found = currentMetricOptions.find((m) => m.label === fieldLabel);
-    setFormState((prev) => ({
-      ...prev,
-      conditions: prev.conditions.map((c) =>
-        c.id === rowId
-          ? {
-              ...c,
-              conditionField: fieldLabel,
-              operator: found ? found.defaultOp : c.operator,
-              threshold: found ? String(found.defaultThreshold) : c.threshold,
-              unit: found ? found.unit : c.unit,
-            }
-          : c
-      ),
-    }));
+    setFormState((prev) => {
+      if (
+        prev.strategyType === '鹿舍气体检测异常' &&
+        fieldLabel &&
+        prev.conditions.some((c) => c.id !== rowId && c.conditionField === fieldLabel)
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        conditions: prev.conditions.map((c) =>
+          c.id === rowId
+            ? {
+                ...c,
+                conditionField: fieldLabel,
+                operator: found ? found.defaultOp : c.operator,
+                threshold: found ? String(found.defaultThreshold) : c.threshold,
+                unit: found ? found.unit : c.unit,
+              }
+            : c
+        ),
+      };
+    });
   };
 
   const handleConditionOperatorChange = (
@@ -925,11 +939,19 @@ export const AlarmManager: React.FC<AlarmManagerProps> = ({
     }
     const conditionsPayload: AlarmTriggerCondition[] = [];
     const seenConditionKeys = new Set<string>();
+    const seenGasFields = new Set<string>();
     for (let idx = 0; idx < formState.conditions.length; idx++) {
       const row = formState.conditions[idx];
       if (!row.conditionField || !row.operator || row.threshold.trim() === '') {
         setFormError(`请完整配置第 ${idx + 1} 条策略条件（指标、运算符与阈值）`);
         return;
+      }
+      if (formState.strategyType === '鹿舍气体检测异常') {
+        if (seenGasFields.has(row.conditionField)) {
+          setFormError(`「${row.conditionField}」已配置，同一气体不可重复选择`);
+          return;
+        }
+        seenGasFields.add(row.conditionField);
       }
       const parsedVal = Number(row.threshold);
       if (!Number.isFinite(parsedVal)) {
@@ -2109,6 +2131,15 @@ export const AlarmManager: React.FC<AlarmManagerProps> = ({
                         formState.strategyType === '鹿只运动步数异常告警' ||
                         formState.strategyType === '人员闯入管理';
 
+                      const otherSelectedGasFields =
+                        formState.strategyType === '鹿舍气体检测异常'
+                          ? new Set(
+                              formState.conditions
+                                .filter((c) => c.id !== condRow.id && c.conditionField)
+                                .map((c) => c.conditionField)
+                            )
+                          : null;
+
                       return (
                         <div key={condRow.id} className="space-y-2">
                           {rowIdx > 0 && (
@@ -2143,15 +2174,23 @@ export const AlarmManager: React.FC<AlarmManagerProps> = ({
                                   }`}
                                 >
                                   <option value="">请选择策略条件</option>
-                                  {currentMetricOptions.map((opt) => (
-                                    <option
-                                      key={opt.label}
-                                      value={opt.label}
-                                      className="text-slate-800"
-                                    >
-                                      {opt.label} ({opt.unit})
-                                    </option>
-                                  ))}
+                                  {currentMetricOptions.map((opt) => {
+                                    const isUsedByOther =
+                                      otherSelectedGasFields?.has(opt.label) ?? false;
+                                    return (
+                                      <option
+                                        key={opt.label}
+                                        value={opt.label}
+                                        disabled={isUsedByOther}
+                                        className={
+                                          isUsedByOther ? 'text-slate-400' : 'text-slate-800'
+                                        }
+                                      >
+                                        {opt.label} ({opt.unit})
+                                        {isUsedByOther ? '（已选）' : ''}
+                                      </option>
+                                    );
+                                  })}
                                 </select>
                               )}
 
@@ -2235,22 +2274,36 @@ export const AlarmManager: React.FC<AlarmManagerProps> = ({
                       );
                     })}
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                      <button
-                        type="button"
-                        disabled={!formState.strategyType}
-                        onClick={handleAddConditionRow}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-dashed border-blue-300 bg-blue-50/50 hover:bg-blue-50 disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed text-blue-600 text-xs font-medium transition-colors cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>新增判定条件</span>
-                      </button>
-                      <span className="text-[11px] text-slate-500">
-                        多条件并行时逻辑关系为
-                        <strong className="mx-1 text-emerald-700">「且」</strong>
-                        （需同时满足全部条件才触发告警）
-                      </span>
-                    </div>
+                    {(() => {
+                      const isAllGasMetricsAdded =
+                        formState.strategyType === '鹿舍气体检测异常' &&
+                        currentMetricOptions.length > 0 &&
+                        (formState.conditions.length >= currentMetricOptions.length ||
+                          currentMetricOptions.every((opt) =>
+                            formState.conditions.some((c) => c.conditionField === opt.label)
+                          ));
+                      return (
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                          <button
+                            type="button"
+                            disabled={!formState.strategyType || isAllGasMetricsAdded}
+                            title={isAllGasMetricsAdded ? '全部气体指标均已添加' : undefined}
+                            onClick={handleAddConditionRow}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-dashed border-blue-300 bg-blue-50/50 hover:bg-blue-50 disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed text-blue-600 text-xs font-medium transition-colors cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>
+                              {isAllGasMetricsAdded ? '已添加全部气体指标' : '新增判定条件'}
+                            </span>
+                          </button>
+                          <span className="text-[11px] text-slate-500">
+                            多条件并行时逻辑关系为
+                            <strong className="mx-1 text-emerald-700">「且」</strong>
+                            （需同时满足全部条件才触发告警）
+                          </span>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 

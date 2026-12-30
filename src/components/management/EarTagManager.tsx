@@ -771,39 +771,6 @@ export const EarTagManager: React.FC<EarTagManagerProps> = ({
           </div>
         </div>
 
-        {/* 视图切换：耳标管理 / 监测数据 */}
-        <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100/90 border border-slate-200/70">
-          <button
-            onClick={() => setViewMode('devices')}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-              viewMode === 'devices'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span>耳标台账</span>
-          </button>
-          <button
-            onClick={() => {
-              setViewMode('data');
-              setDataTagSearch('');
-              setDataHouseSearch('');
-              setDataStationSearch('');
-            }}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-              viewMode === 'data'
-                ? 'bg-white text-blue-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Activity className="w-3.5 h-3.5" />
-            <span>监测数据</span>
-            <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-              ({tagSensorData.length})
-            </span>
-          </button>
-        </div>
       </div>
 
       {/* 操作反馈提示 */}

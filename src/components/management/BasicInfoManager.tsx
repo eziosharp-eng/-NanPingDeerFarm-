@@ -2228,7 +2228,7 @@ export const BasicInfoManager: React.FC<BasicInfoManagerProps> = ({
                     <option value="">请选择初始圈舍</option>
                     {activeHouses.map((h) => (
                       <option key={h.id} value={h.id} className="text-slate-800">
-                        {h.name} (在栏 {h.currentCount}/{h.capacity})
+                        {h.name}
                       </option>
                     ))}
                   </select>
@@ -2353,7 +2353,7 @@ export const BasicInfoManager: React.FC<BasicInfoManagerProps> = ({
                   <option value="">请选择目标圈舍</option>
                   {activeHouses.map((h) => (
                     <option key={h.id} value={h.id} className="text-slate-800">
-                      {h.name} (在栏 {h.currentCount}/{h.capacity})
+                      {h.name}
                     </option>
                   ))}
                 </select>
@@ -2699,7 +2699,7 @@ export const BasicInfoManager: React.FC<BasicInfoManagerProps> = ({
                       ) : (
                         transferTargetHouseOptions.map((h) => (
                           <option key={h.id} value={h.id}>
-                            {h.name} (在栏 {liveHouseDeerCountMap.get(h.id) || 0}/{h.capacity})
+                            {h.name}
                           </option>
                         ))
                       )}

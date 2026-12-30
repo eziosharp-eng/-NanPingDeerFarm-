@@ -1698,7 +1698,7 @@ export const MobileAppSimulator: React.FC<MobileAppSimulatorProps> = ({
                                       .filter((h) => h.id !== scannedDeer.houseId)
                                       .map((h) => (
                                         <option key={h.id} value={h.id}>
-                                          {h.name} (在栏 {h.currentCount}/{h.capacity})
+                                          {h.name}
                                         </option>
                                       ))}
                                   </select>

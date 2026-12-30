@@ -1033,39 +1033,6 @@ export const IotDeviceManager: React.FC<IotDeviceManagerProps> = ({
               );
             })}
           </div>
-
-          {/* 二级视图切换：设备台账与配置 vs 实时监测数据 */}
-          {activeTab !== 'base_station' && activeTab !== 'video' && (
-            <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-white border border-[#d6e4db] shrink-0">
-              <button
-                onClick={() => setCurrentSubView('devices')}
-                className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                  currentSubView === 'devices'
-                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Layers className="w-3.5 h-3.5" />
-                <span>设备台账管理</span>
-              </button>
-              <button
-                onClick={() => setCurrentSubView('data')}
-                className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                  currentSubView === 'data'
-                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Database className="w-3.5 h-3.5" />
-                <span>
-                  {activeTab === 'passage_reader' ? '通道去重数据' : '环境监测数据'}
-                </span>
-                <span className="font-mono text-[11px] text-emerald-700 tabular-nums">
-                  ({activeTab === 'passage_reader' ? passageLogs.length : sensorData.env.length})
-                </span>
-              </button>
-            </div>
-          )}
         </div>
       </div>
 
