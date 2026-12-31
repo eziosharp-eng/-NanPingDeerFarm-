@@ -5,7 +5,17 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { generateNextDeerCode, normalizeDeerCode } from './utils/deerCode';
-import { formatRuleConditionsText, getRuleConditions } from './utils/alarmConditions';
+import {
+  alarmLevelToLabel,
+  formatAlarmChannelsText,
+  formatRuleConditionsText,
+  getNextEscalationLevel,
+  getRuleConditions,
+  getRuleEscalationCountdownMs,
+  isRuleWithinEffectiveCycle,
+  labelToAlarmLevel,
+  resolveRulePushTargets,
+} from './utils/alarmConditions';
 import {
   MOCK_DEERS,
   MOCK_HOUSES,
@@ -1833,20 +1843,34 @@ export default function App() {
       ? value >= threshold
       : value === threshold;
 
-  // 依据告警策略阈值及联动设备实时扫描鹿群/环境监测数据并补生成待处理告警日志（多条件并行按「且」判定，按设备编号去重）
+  const rulesRef = useRef<AlarmRule[]>(rules);
+  rulesRef.current = rules;
+
+  const parseDateTimeMs = (timeStr?: string): number => {
+    if (!timeStr) return NaN;
+    return new Date(timeStr.replace(' ', 'T')).getTime();
+  };
+
+  // 依据告警策略阈值、生效周期、通知人员及联动设备实时扫描鹿群/环境监测数据并补生成待处理告警日志（多条件并行按「或」判定）
   const evaluateRuleAgainstLiveData = (rule: AlarmRule) => {
-    if (!rule.enabled) return;
+    const now = new Date();
+    const nowStr = formatDateTimeSeconds(now);
+    const level: AlarmItem['level'] = labelToAlarmLevel(rule.alarmLevel);
+    const channels: AlarmItem['channel'] = rule.notifyMethods.includes('sms')
+      ? ['APP', 'SMS']
+      : ['APP'];
+    const channelsText = formatAlarmChannelsText(channels);
+    const pushTargets = resolveRulePushTargets(rule, rule.alarmLevel, currentUser.name);
+
+    // 若策略被禁用或不在生效周期内，则仅同步策略基础元数据（不新触发告警）
+    if (!rule.enabled || !isRuleWithinEffectiveCycle(rule, now)) {
+      return;
+    }
 
     const ruleConditions = getRuleConditions(rule);
     if (ruleConditions.length === 0) return;
 
     const conditionSummaryText = formatRuleConditionsText(rule);
-    const nowStr = formatDateTimeSeconds(new Date());
-    const level: AlarmItem['level'] =
-      rule.alarmLevel === '高' ? 'CRITICAL' : rule.alarmLevel === '中' ? 'WARNING' : 'INFO';
-    const channels: AlarmItem['channel'] = rule.notifyMethods.includes('sms')
-      ? ['APP', 'SMS']
-      : ['APP'];
     const linkedSet =
       rule.linkedDeviceIds && rule.linkedDeviceIds.length > 0
         ? new Set(rule.linkedDeviceIds)
@@ -1876,12 +1900,31 @@ export default function App() {
       rule.strategyType === '鹿舍气体检测异常' &&
       ruleConditions.every((c) => GAS_FIELDS.includes(c.conditionField));
 
-    if (!isStepRule && !isTempRule && !isGasRule) return;
-
     setAlarms((prev) => {
+      // 1. 同步该策略下尚未闭环告警的推送人、通知渠道与策略版本
+      const syncedPrev = prev.map((a) => {
+        if (a.status !== 'pending' || a.strategyId !== rule.id) return a;
+        const nextLevelLabel = alarmLevelToLabel(a.level);
+        const levelTargets = resolveRulePushTargets(rule, nextLevelLabel, currentUser.name);
+        return {
+          ...a,
+          strategyVersion: rule.version,
+          strategyName: rule.name,
+          channel: channels,
+          pushedTo: levelTargets,
+        };
+      });
+
+      if (!isStepRule && !isTempRule && !isGasRule) return syncedPrev;
+
+      // 按「策略 + 设备」去重，避免同策略重复堆叠未处理告警，同时允许新建独立策略正常触发
       const existingPendingKeys = new Set(
-        prev
-          .filter((a) => a.sourceType === rule.strategyType && a.status === 'pending')
+        syncedPrev
+          .filter(
+            (a) =>
+              a.status === 'pending' &&
+              (a.strategyId === rule.id || (!a.strategyId && a.sourceType === rule.strategyType))
+          )
           .map((a) => a.deviceCode || a.deerTagId)
           .filter(Boolean)
       );
@@ -1894,11 +1937,11 @@ export default function App() {
           if (linkedSet && !linkedSet.has(deer.earTagId)) continue;
           if (!isStepRule && deer.temperature === undefined) continue;
           const val = isStepRule ? deer.dailySteps ?? 0 : deer.temperature!;
-          // 多个条件并行时逻辑关系为「且」：必须全部满足才触发
-          const allMatched = ruleConditions.every((cond) =>
+          // 多个条件并行时逻辑关系为「或」：满足任意一条条件即触发
+          const anyMatched = ruleConditions.some((cond) =>
             matchesRuleThreshold(val, cond.operator, cond.threshold)
           );
-          if (!allMatched) continue;
+          if (!anyMatched) continue;
           if (existingPendingKeys.has(deer.earTagId)) continue;
           existingPendingKeys.add(deer.earTagId);
           triggered.push({
@@ -1922,14 +1965,14 @@ export default function App() {
             occurredTime: nowStr,
             status: 'pending',
             channel: channels,
-            pushedTo: [currentUser.name],
+            pushedTo: pushTargets,
             disposalLogs: [
               {
                 id: `DL-${Date.now()}-${deer.id}`,
                 time: nowStr,
                 operator: '系统自动推送',
                 actionType: '推送通知',
-                content: `通过 ${channels.join('、')} 推送给 ${currentUser.name}`,
+                content: `按策略「${rule.name}」（${rule.alarmLevel}）通过 ${channelsText} 推送给 ${pushTargets.join('、')}`,
               },
             ],
           });
@@ -1955,18 +1998,15 @@ export default function App() {
 
         for (const row of sensorData.env) {
           if (linkedSet && !linkedSet.has(row.deviceCode)) continue;
-          // 多个气体判定条件并行时逻辑关系为「且」：全部指标条件均需满足
+          // 多个气体判定条件并行时逻辑关系为「或」：任意一项指标满足条件即触发告警
           const measuredPairs: Array<{ field: string; val: number; unit: string }> = [];
-          let allMatched = true;
           for (const cond of ruleConditions) {
             const val = readGasValue(row, cond.conditionField);
-            if (val === undefined || !matchesRuleThreshold(val, cond.operator, cond.threshold)) {
-              allMatched = false;
-              break;
+            if (val !== undefined && matchesRuleThreshold(val, cond.operator, cond.threshold)) {
+              measuredPairs.push({ field: cond.conditionField, val, unit: cond.unit });
             }
-            measuredPairs.push({ field: cond.conditionField, val, unit: cond.unit });
           }
-          if (!allMatched || measuredPairs.length === 0) continue;
+          if (measuredPairs.length === 0) continue;
           if (existingPendingKeys.has(row.deviceCode)) continue;
           existingPendingKeys.add(row.deviceCode);
           const measuredSummary = Array.from(
@@ -1976,8 +2016,8 @@ export default function App() {
           triggered.push({
             id: `ALM-GAS-${Date.now()}-${row.deviceCode}`,
             title:
-              ruleConditions.length > 1
-                ? `${row.houseName}多气体复合异常 (${measuredSummary})`
+              measuredPairs.length > 1
+                ? `${row.houseName}多气体异常 (${measuredSummary})`
                 : `${row.houseName}${primaryMeasured.field}异常 (${primaryMeasured.val}${primaryMeasured.unit})`,
             level,
             sourceType: '鹿舍气体检测异常',
@@ -1992,23 +2032,143 @@ export default function App() {
             occurredTime: nowStr,
             status: 'pending',
             channel: channels,
-            pushedTo: [currentUser.name],
+            pushedTo: pushTargets,
             disposalLogs: [
               {
                 id: `DL-GAS-${Date.now()}-${row.deviceCode}`,
                 time: nowStr,
                 operator: '系统自动推送',
                 actionType: '推送通知',
-                content: `通过 ${channels.join('、')} 推送给 ${currentUser.name}`,
+                content: `按策略「${rule.name}」（${rule.alarmLevel}）通过 ${channelsText} 推送给 ${pushTargets.join('、')}`,
               },
             ],
           });
         }
       }
 
-      return triggered.length > 0 ? [...triggered, ...prev] : prev;
+      return triggered.length > 0 ? [...triggered, ...syncedPrev] : syncedPrev;
     });
   };
+
+  // 实时执行告警策略的升级倒计时与重复告警间隔（仅对24小时内产生的待处理告警生效）
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const now = new Date();
+      const nowMs = now.getTime();
+      const nowStr = formatDateTimeSeconds(now);
+      const latestRules = rulesRef.current;
+
+      setAlarms((prev) => {
+        let changed = false;
+        const nextList = prev.map((a) => {
+          if (a.status !== 'pending') return a;
+          const occurredMs = parseDateTimeMs(a.occurredTime);
+          if (!Number.isFinite(occurredMs)) return a;
+          const ageMs = nowMs - occurredMs;
+          // 跳过超过24小时的历史初始示例数据，仅对当次运行周期内产生的告警执行实时升级/重复推送
+          if (ageMs < 0 || ageMs > 24 * 3600 * 1000) return a;
+
+          const linkedRule =
+            latestRules.find((r) => a.strategyId && r.id === a.strategyId) ||
+            latestRules.find((r) => a.strategyName && r.name === a.strategyName);
+          if (!linkedRule || !linkedRule.enabled || !isRuleWithinEffectiveCycle(linkedRule, now)) {
+            return a;
+          }
+
+          const channels: AlarmItem['channel'] = linkedRule.notifyMethods.includes('sms')
+            ? ['APP', 'SMS']
+            : ['APP'];
+          const channelsText = formatAlarmChannelsText(channels);
+          const logs = a.disposalLogs || [];
+
+          // 1. 检查告警等级自动升级倒计时
+          const curLevelLabel = alarmLevelToLabel(a.level);
+          const nextLevelLabel = getNextEscalationLevel(curLevelLabel);
+          if (nextLevelLabel) {
+            const countdown = getRuleEscalationCountdownMs(linkedRule, curLevelLabel);
+            if (countdown) {
+              const lastEscLog = [...logs]
+                .reverse()
+                .find((l) => l.actionType === '推送通知' && l.content.includes('自动升级为'));
+              const stageStartMs = lastEscLog
+                ? parseDateTimeMs(lastEscLog.time) || occurredMs
+                : occurredMs;
+              if (nowMs - stageStartMs >= countdown.ms) {
+                changed = true;
+                const nextTargets = resolveRulePushTargets(
+                  linkedRule,
+                  nextLevelLabel,
+                  currentUser.name
+                );
+                const mergedTargets = Array.from(
+                  new Set([...(a.pushedTo || []), ...nextTargets])
+                );
+                return {
+                  ...a,
+                  level: labelToAlarmLevel(nextLevelLabel),
+                  channel: channels,
+                  pushedTo: mergedTargets,
+                  disposalLogs: [
+                    ...logs,
+                    {
+                      id: `DL-ESC-${nowMs}-${a.id}`,
+                      time: nowStr,
+                      operator: '系统自动升级',
+                      actionType: '推送通知' as const,
+                      content: `超时未处理（${countdown.label}），自动升级为「${nextLevelLabel}」级，通过 ${channelsText} 推送给 ${nextTargets.join('、')}`,
+                    },
+                  ],
+                };
+              }
+            }
+          }
+
+          // 2. 检查重复告警间隔
+          if (
+            linkedRule.repeatAlarm &&
+            linkedRule.repeatIntervalMinutes &&
+            linkedRule.repeatIntervalMinutes > 0
+          ) {
+            const intervalMs = linkedRule.repeatIntervalMinutes * 60 * 1000;
+            const lastPushLog = [...logs]
+              .reverse()
+              .find((l) => l.actionType === '推送通知');
+            const lastPushMs = lastPushLog
+              ? parseDateTimeMs(lastPushLog.time) || occurredMs
+              : occurredMs;
+            if (nowMs - lastPushMs >= intervalMs) {
+              changed = true;
+              const repeatTargets =
+                a.pushedTo && a.pushedTo.length > 0
+                  ? a.pushedTo
+                  : resolveRulePushTargets(linkedRule, curLevelLabel, currentUser.name);
+              return {
+                ...a,
+                channel: channels,
+                pushedTo: repeatTargets,
+                disposalLogs: [
+                  ...logs,
+                  {
+                    id: `DL-RPT-${nowMs}-${a.id}`,
+                    time: nowStr,
+                    operator: '系统重复告警',
+                    actionType: '推送通知' as const,
+                    content: `按重复告警间隔（每 ${linkedRule.repeatIntervalMinutes} 分钟），通过 ${channelsText} 再次推送给 ${repeatTargets.join('、')}`,
+                  },
+                ],
+              };
+            }
+          }
+
+          return a;
+        });
+
+        return changed ? nextList : prev;
+      });
+    }, 5000);
+
+    return () => window.clearInterval(timer);
+  }, [currentUser.name]);
 
   // 新增或更新告警策略
   const handleSaveRule = (rule: AlarmRule, isNew: boolean) => {
@@ -2029,22 +2189,52 @@ export default function App() {
     setRules((prev) => prev.filter((r) => r.id !== ruleId));
   };
 
-  // 新增告警
+  // 新增告警（自动匹配关联策略并按策略配置的通知人员与渠道推送）
   const handleAddAlarm = (newAlarm: Omit<AlarmItem, 'id'>) => {
     const id = `ALM-${Date.now().toString().slice(-5)}`;
-    const pushedTo = newAlarm.pushedTo && newAlarm.pushedTo.length > 0
-      ? newAlarm.pushedTo
-      : [currentUser.name];
+    const matchedRule =
+      rulesRef.current.find((r) => newAlarm.strategyId && r.id === newAlarm.strategyId) ||
+      rulesRef.current.find((r) => newAlarm.strategyName && r.name === newAlarm.strategyName) ||
+      rulesRef.current.find((r) => r.enabled && r.strategyType === newAlarm.sourceType);
+    const resolvedChannels: AlarmItem['channel'] =
+      newAlarm.channel && newAlarm.channel.length > 0
+        ? newAlarm.channel
+        : matchedRule
+        ? matchedRule.notifyMethods.includes('sms')
+          ? ['APP', 'SMS']
+          : ['APP']
+        : ['APP'];
+    const pushedTo =
+      newAlarm.pushedTo && newAlarm.pushedTo.length > 0
+        ? newAlarm.pushedTo
+        : matchedRule
+        ? resolveRulePushTargets(matchedRule, alarmLevelToLabel(newAlarm.level), currentUser.name)
+        : [currentUser.name];
+    const channelsText = formatAlarmChannelsText(resolvedChannels);
     const disposalLogs = newAlarm.disposalLogs || [
       {
         id: `DL-${Date.now()}`,
         time: newAlarm.occurredTime,
         operator: '系统自动推送',
         actionType: '推送通知' as const,
-        content: `通过 ${(newAlarm.channel || ['APP']).join('、')} 推送给 ${pushedTo.join('、')}`,
+        content: matchedRule
+          ? `按策略「${matchedRule.name}」（${alarmLevelToLabel(newAlarm.level)}）通过 ${channelsText} 推送给 ${pushedTo.join('、')}`
+          : `通过 ${channelsText} 推送给 ${pushedTo.join('、')}`,
       },
     ];
-    setAlarms((prev) => [{ ...newAlarm, id, pushedTo, disposalLogs }, ...prev]);
+    setAlarms((prev) => [
+      {
+        ...newAlarm,
+        id,
+        strategyId: newAlarm.strategyId || matchedRule?.id,
+        strategyVersion: newAlarm.strategyVersion || matchedRule?.version,
+        strategyName: newAlarm.strategyName || matchedRule?.name,
+        channel: resolvedChannels,
+        pushedTo,
+        disposalLogs,
+      },
+      ...prev,
+    ]);
   };
 
   // 追加处置过程记录（保持原有状态：未处理/已处理）

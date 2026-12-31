@@ -226,8 +226,8 @@ export interface AlarmRuleVersionRecord {
     operator: AlarmConditionOperator;
     threshold: number;
     unit: string;
-    conditions?: AlarmTriggerCondition[]; // 多条件并行判定（逻辑关系：且）
-    conditionLogic?: 'AND';
+    conditions?: AlarmTriggerCondition[]; // 多条件并行判定（逻辑关系：或）
+    conditionLogic?: 'OR' | 'AND';
     escalations: AlarmEscalationRule[];
     notifyMethods: AlarmNotifyMethod[];
     repeatAlarm: boolean;
@@ -256,8 +256,8 @@ export interface AlarmRule {
   operator: AlarmConditionOperator; // 主策略条件运算符
   threshold: number; // 主策略条件阈值
   unit: string; // 主策略条件单位（℃ / ppm / 分钟 / 次 / 米 / 步）
-  conditions?: AlarmTriggerCondition[]; // 全部策略判定条件（多条件并行，逻辑关系为「且」）
-  conditionLogic?: 'AND'; // 多条件逻辑关系（固定为 AND / 且）
+  conditions?: AlarmTriggerCondition[]; // 全部策略判定条件（多条件并行，逻辑关系为「或」）
+  conditionLogic?: 'OR' | 'AND'; // 多条件逻辑关系（固定为 OR / 或）
   escalations: AlarmEscalationRule[]; // 通知人员（低/中/高三级）
   notifyMethods: AlarmNotifyMethod[]; // 通知方式（发送短信通知）
   repeatAlarm: boolean; // 告警间隔：是否重复告警

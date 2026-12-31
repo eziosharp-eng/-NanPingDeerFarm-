@@ -18,6 +18,7 @@ import {
   HouseInfo,
 } from '../../types/deer';
 import {
+  formatAlarmChannelsText,
   formatRuleConditionsText,
   getRuleConditions,
   serializeConditionsForDiff,
@@ -440,7 +441,7 @@ const extractSnapshot = (rule: AlarmRule): AlarmRuleVersionRecord['snapshot'] =>
     threshold: primary ? primary.threshold : rule.threshold,
     unit: primary ? primary.unit : rule.unit,
     conditions: condList,
-    conditionLogic: 'AND',
+    conditionLogic: 'OR',
     escalations: rule.escalations.map((e) => ({ ...e })),
     notifyMethods: [...rule.notifyMethods],
     repeatAlarm: rule.repeatAlarm,
@@ -1038,7 +1039,7 @@ export const AlarmManager: React.FC<AlarmManagerProps> = ({
       threshold: primaryCondition.threshold,
       unit: primaryCondition.unit,
       conditions: conditionsPayload,
-      conditionLogic: 'AND',
+      conditionLogic: 'OR',
       escalations: escalationsPayload,
       notifyMethods: formState.notifyMethods,
       repeatAlarm: formState.repeatAlarm,
@@ -1673,13 +1674,14 @@ export const AlarmManager: React.FC<AlarmManagerProps> = ({
                     <th className="px-4 py-3 whitespace-nowrap">告警对象</th>
                     <th className="px-4 py-3 whitespace-nowrap">设备编号</th>
                     <th className="px-4 py-3 whitespace-nowrap">严重级别</th>
+                    <th className="px-4 py-3 whitespace-nowrap">推送接收人</th>
                     <th className="px-4 py-3 whitespace-nowrap">操作</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredAlarms.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="px-4 py-12 text-center text-slate-400">
+                      <td colSpan={10} className="px-4 py-12 text-center text-slate-400">
                         暂无匹配的告警日志记录。
                       </td>
                     </tr>
@@ -1757,6 +1759,12 @@ export const AlarmManager: React.FC<AlarmManagerProps> = ({
                             >
                               {severityText}
                             </span>
+                          </td>
+                          <td
+                            className="px-4 py-3.5 text-slate-700 max-w-[180px] truncate"
+                            title={alm.pushedTo?.length ? alm.pushedTo.join('、') : '--'}
+                          >
+                            {alm.pushedTo?.length ? alm.pushedTo.join('、') : '--'}
                           </td>
                           <td className="px-4 py-3.5 whitespace-nowrap">
                             <div className="inline-flex items-center justify-center gap-3">
@@ -2115,7 +2123,7 @@ export const AlarmManager: React.FC<AlarmManagerProps> = ({
                   </div>
                 </div>
 
-                {/* 4. 策略条件（支持新增多条并行判定条件，逻辑关系为「且」） */}
+                {/* 4. 策略条件（支持新增多条并行判定条件，逻辑关系为「或」） */}
                 <div className="flex items-start gap-4">
                   <label className="w-24 shrink-0 text-right text-slate-700 font-medium pt-2">
                     <span className="text-rose-500 mr-1">*</span>策略条件
@@ -2146,7 +2154,7 @@ export const AlarmManager: React.FC<AlarmManagerProps> = ({
                             <div className="flex items-center gap-2">
                               <div className="h-px flex-1 bg-slate-200/80" />
                               <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
-                                且
+                                或
                               </span>
                               <div className="h-px flex-1 bg-slate-200/80" />
                             </div>
@@ -2298,8 +2306,8 @@ export const AlarmManager: React.FC<AlarmManagerProps> = ({
                           </button>
                           <span className="text-[11px] text-slate-500">
                             多条件并行时逻辑关系为
-                            <strong className="mx-1 text-emerald-700">「且」</strong>
-                            （需同时满足全部条件才触发告警）
+                            <strong className="mx-1 text-emerald-700">「或」</strong>
+                            （满足任意一条条件即触发告警）
                           </span>
                         </div>
                       );
@@ -2776,7 +2784,7 @@ export const AlarmManager: React.FC<AlarmManagerProps> = ({
                           <React.Fragment key={c.id || idx}>
                             {idx > 0 && (
                               <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                                且
+                                或
                               </span>
                             )}
                             <span className="inline-block px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 font-mono font-bold text-emerald-700 text-[11px]">
@@ -3157,8 +3165,14 @@ export const AlarmManager: React.FC<AlarmManagerProps> = ({
               </div>
               <div>
                 <span className="text-slate-400">推送接收人：</span>
-                <span className="text-slate-800">
+                <span className="text-slate-800 font-medium">
                   {liveViewingAlarm.pushedTo?.length ? liveViewingAlarm.pushedTo.join('、') : '--'}
+                </span>
+              </div>
+              <div className="col-span-2">
+                <span className="text-slate-400">通知方式：</span>
+                <span className="text-slate-800">
+                  {formatAlarmChannelsText(liveViewingAlarm.channel)}
                 </span>
               </div>
               <div className="col-span-2 pt-1 border-t border-slate-200/70">
@@ -3168,6 +3182,41 @@ export const AlarmManager: React.FC<AlarmManagerProps> = ({
                 </p>
               </div>
             </div>
+
+            {liveViewingAlarm.disposalLogs && liveViewingAlarm.disposalLogs.length > 0 && (
+              <div className="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3.5 space-y-2">
+                <div className="font-bold text-slate-800">推送与处置记录</div>
+                <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+                  {liveViewingAlarm.disposalLogs.map((log) => (
+                    <div
+                      key={log.id}
+                      className="flex items-start gap-2.5 text-[11px] bg-white rounded-lg border border-slate-100 px-2.5 py-2"
+                    >
+                      <span
+                        className={`shrink-0 px-1.5 py-0.5 rounded font-semibold ${
+                          log.actionType === '推送通知'
+                            ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                            : log.actionType === '处理闭环'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : log.actionType === '标记误报'
+                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                            : 'bg-slate-100 text-slate-700 border border-slate-200'
+                        }`}
+                      >
+                        {log.actionType}
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2 text-slate-500">
+                          <span className="font-medium text-slate-700">{log.operator}</span>
+                          <span className="font-mono text-[10px] shrink-0">{log.time}</span>
+                        </div>
+                        <p className="text-slate-600 mt-0.5 leading-relaxed">{log.content}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {liveViewingAlarm.status === 'resolved' && (
               <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3.5 space-y-1.5">
